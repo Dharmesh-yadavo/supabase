@@ -25,17 +25,21 @@ export const TaskManager = ({ session }: { session: Session }) => {
 
   const handleFormSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("tasks")
       .insert({ ...newTask, email: session.user.email })
+      .select()
       .single();
+
     if (error) {
       console.error("error adding task", error.message);
+      return;
     }
-    setNewTask({
-      title: "",
-      description: "",
-    });
+
+    // ✅ update UI immediately
+    setTasks((prev) => [...prev, data]);
+
+    setNewTask({ title: "", description: "" });
   };
 
   const fetchData = async () => {
@@ -55,15 +59,80 @@ export const TaskManager = ({ session }: { session: Session }) => {
     })();
   }, []);
 
+  //! Supabase Subscriptions (Realtime Updates)
+  // Supabase Realtime listens to PostgreSQL WAL logs and streams filtered database changes
+  //  over WebSockets to subscribed clients, enabling instant UI updates without polling.
+  //! where to use
+  // Realtime is used only for shared or multi-user data like order status, inventory, and notifications.
+  // Single-user actions like cart and profile updates use standard CRUD for simplicity and performance.
+  // ~
+  // Realtime               ->     Multi-user shared data
+  // Refetch after mutation ->	    Simple apps
+  // Optimistic UI (best)   ->	    Single-user CRUD
+
+  //! this is not best practice to use it here ( in this case : Optimistic UI is best )
+  // useEffect(() => {
+  //   const channel = supabase.channel("tasks-channel");
+
+  //* INSERT
+  // channel.on(
+  //   "postgres_changes",
+  //   {
+  //     event: "INSERT",
+  //     schema: "public",
+  //     table: "tasks",
+  //   },
+  //   (payload) => {
+  //     const newTask = payload.new as Task;
+  //     setTasks((prev) => [...prev, newTask]);
+  //   }
+  // );
+
+  //* UPDATE
+  // channel.on(
+  //   "postgres_changes",
+  //   { event: "UPDATE", schema: "public", table: "tasks" },
+  //   (payload) => {
+  //     const updated = payload.new as Task;
+  //     setTasks((prev) =>
+  //       prev.map((task) => (task.id === updated.id ? updated : task))
+  //     );
+  //   }
+  // );
+
+  //* DELETE
+  // channel.on(
+  //   "postgres_changes",
+  //   { event: "DELETE", schema: "public", table: "tasks" },
+  //   (payload) => {
+  //     const deleted = payload.old;
+  //     setTasks((prev) => prev.filter((task) => task.id !== deleted.id));
+  //   }
+  // );
+
+  // channel.subscribe((status) => {
+  //   console.log("Subscription: ", status);
+  // });
+
+  //   return () => {
+  //     supabase.removeChannel(channel);
+  //   };
+  // }, []);
+
   const handleEditClick = () => {
     setEditingTask(true);
   };
 
   const handleDelete = async (id: number) => {
     const { error } = await supabase.from("tasks").delete().eq("id", id);
+
     if (error) {
       console.error("error deleting task", error.message);
+      return;
     }
+
+    // ✅ update UI
+    setTasks((prev) => prev.filter((task) => task.id !== id));
   };
 
   const handleSave = async (id: number, newDesc: string) => {
